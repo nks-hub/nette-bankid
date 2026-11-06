@@ -30,7 +30,11 @@
   "require-dev": {
     "nette/tester": "^2.5",
     "phpstan/phpstan": "^1.10",
-    "nette/bootstrap": "^3.0"
+    "nette/bootstrap": "^3.0",
+    "tracy/tracy": "^2.9"
+  },
+  "suggest": {
+    "tracy/tracy": "Enables the BankID debug panel and log file (debug: true)"
   },
   "autoload": {
     "psr-4": {

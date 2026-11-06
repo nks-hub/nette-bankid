@@ -6,6 +6,8 @@ namespace NksHub\NetteBankId\OAuth2;
 
 use League\OAuth2\Client\Provider\GenericProvider;
 use League\OAuth2\Client\Token\AccessToken;
+use Nette\Http\Session;
+use Nette\Http\SessionSection;
 use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
 use NksHub\NetteBankId\Exceptions\VerificationFailedException;
 use NksHub\NetteBankId\Tracy\BankIdPanel;
@@ -20,6 +22,8 @@ class BankIdProvider
 {
 	private GenericProvider $provider;
 	private ?BankIdPanel $panel = null;
+	private ?SessionSection $session = null;
+	private ?string $pkceCode = null;
 
 	/**
 	 * Default endpoints pro production BankID (CZ)
@@ -59,8 +63,10 @@ class BankIdProvider
 		private readonly bool $sandbox = false,
 		private readonly bool $debug = false,
 		?BankIdPanel $panel = null,
+		?Session $session = null,
 	) {
 		$this->panel = $panel;
+		$this->session = $session?->getSection('nks-hub.bankid');
 		$this->initializeProvider();
 	}
 
@@ -73,7 +79,8 @@ class BankIdProvider
 			'urlAuthorize' => $this->authorizeUrl,
 			'urlAccessToken' => $this->tokenUrl,
 			'urlResourceOwnerDetails' => $this->userinfoUrl,
-			'scopes' => implode(' ', self::DEFAULT_SCOPES),
+			'scopes' => self::DEFAULT_SCOPES,
+			'scopeSeparator' => ' ',
 			'pkceMethod' => 'S256',
 		]);
 
@@ -105,7 +112,9 @@ class BankIdProvider
 		if (!empty($context)) {
 			$logMessage .= "\n" . json_encode($context, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 		}
-		\Tracy\Debugger::log($logMessage, 'bankid');
+		if (class_exists(\Tracy\Debugger::class)) {
+			\Tracy\Debugger::log($logMessage, 'bankid');
+		}
 	}
 
 	/**
@@ -124,13 +133,21 @@ class BankIdProvider
 		// The caller MUST store this value in the session and pass it to authenticate().
 		$this->lastNonce = bin2hex(random_bytes(32));
 
-		return $this->provider->getAuthorizationUrl(array_merge([
+		$url = $this->provider->getAuthorizationUrl(array_merge([
 			'scope' => self::DEFAULT_SCOPES,
 			'nonce' => $this->lastNonce,
 			'prompt' => 'login',
 			'display' => 'page',
 			'acr_values' => 'loa3', // Level of Assurance 3 (highest)
 		], $options));
+
+		// The callback is a new request with a new provider instance, so the PKCE verifier must survive in the session.
+		$this->pkceCode = $this->provider->getPkceCode();
+		if ($this->session !== null) {
+			$this->session->pkceCode = $this->pkceCode;
+		}
+
+		return $url;
 	}
 
 	/**
@@ -166,6 +183,13 @@ class BankIdProvider
 	 */
 	public function getAccessToken(#[\SensitiveParameter] string $code): AccessToken
 	{
+		if ($this->session !== null && isset($this->session->pkceCode)) {
+			$this->pkceCode = $this->session->pkceCode;
+			unset($this->session->pkceCode);
+		}
+		$this->provider->setPkceCode($this->pkceCode);
+		$this->pkceCode = null;
+
 		try {
 			return $this->provider->getAccessToken('authorization_code', [
 				'code' => $code,
@@ -249,19 +273,13 @@ class BankIdProvider
 			'has_refresh_token' => $token->getRefreshToken() !== null,
 		]);
 
-		$user = $this->getUserInfo($token);
-		$this->log('User info retrieved', [
-			'sub' => $user['sub'] ?? null,
-			'acr' => $user['acr'] ?? null,
-		]);
-
-		// Validate nonce from the ID token against the session-stored value.
-		// This prevents ID token replay attacks across different authorization flows.
+		// The nonce lives in the ID token, not in userinfo. The token comes straight from the
+		// token endpoint over TLS, so its signature is not checked (OIDC Core 3.1.3.7).
 		if ($expectedNonce !== null) {
-			$idTokenNonce = $user['nonce'] ?? null;
+			$idTokenNonce = $this->getIdTokenClaims($token)['nonce'] ?? null;
 			if ($idTokenNonce === null) {
 				throw new VerificationFailedException(
-					'Nonce claim missing from ID token response.'
+					'Nonce claim missing from ID token.'
 				);
 			}
 			if (!hash_equals($expectedNonce, (string) $idTokenNonce)) {
@@ -270,6 +288,12 @@ class BankIdProvider
 				);
 			}
 		}
+
+		$user = $this->getUserInfo($token);
+		$this->log('User info retrieved', [
+			'sub' => $user['sub'] ?? null,
+			'acr' => $user['acr'] ?? null,
+		]);
 
 		// Store user data in Tracy panel for debugging
 		if ($this->panel !== null) {
@@ -280,6 +304,26 @@ class BankIdProvider
 			'user' => $user,
 			'token' => $token,
 		];
+	}
+
+	/**
+	 * Decodes the payload of the ID token returned by the token endpoint (signature is not verified).
+	 *
+	 * @return array<string, mixed>
+	 * @throws VerificationFailedException if the token response has no readable ID token
+	 */
+	private function getIdTokenClaims(AccessToken $token): array
+	{
+		$idToken = $token->getValues()['id_token'] ?? null;
+		$parts = is_string($idToken) ? explode('.', $idToken) : [];
+		$payload = count($parts) === 3 ? base64_decode(strtr($parts[1], '-_', '+/'), true) : false;
+		$claims = $payload !== false ? json_decode($payload, true) : null;
+
+		if (!is_array($claims)) {
+			throw new VerificationFailedException('ID token missing or malformed in the token response.');
+		}
+
+		return $claims;
 	}
 
 	/**

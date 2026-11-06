@@ -13,10 +13,10 @@ Only the Czech BankID is supported. Slovakia has no BankID service; `country: 's
 ## Features
 
 - 🏦 **BankID OAuth2/OIDC** - Authorization URL, code exchange and userinfo call; requests LOA3 and forces a fresh login (`prompt=login`)
-- 🛡️ **State, PKCE and nonce** - Generates a state token and nonce, uses PKCE (S256), and compares both values in constant time
+- 🛡️ **State, PKCE and nonce** - Generates a state token and nonce, uses PKCE (S256) with the verifier kept in the session, takes the nonce from the ID token and compares state and nonce in constant time
 - 🧪 **Sandbox and production** - The `sandbox` flag selects the endpoint set
-- 👤 **User data** - `sub`, email, names, birthdate, phone, address and level of assurance
-- 🐞 **Tracy panel** - Each authentication step with its time in ms, also written to `log/bankid.log`
+- 👤 **User data** - `sub`, email, names, birthdate, phone and level of assurance; other claims such as addresses need an extra scope
+- 🐞 **Tracy panel** - Needs `tracy/tracy`; each authentication step with its time in ms, also written to `log/bankid.log`
 - 🌍 **Custom endpoints** - Override the authorize, token and userinfo URLs
 - 🎯 **Nette integration** - Registers `BankIdProvider` in the DI container; storing users is up to your application
 
@@ -25,6 +25,7 @@ Only the Czech BankID is supported. Slovakia has no BankID service; `country: 's
 - PHP 8.1 – 8.4
 - Nette 3.0+ / 4.0+ (`nette/di`, `nette/security`, `nette/http`, `nette/utils`)
 - league/oauth2-client 2.7+
+- Optional: `tracy/tracy` for the debug panel (`debug: true`)
 - BankID developer account ([developer.bankid.cz](https://developer.bankid.cz/))
 
 ## Installation
@@ -205,7 +206,10 @@ $userData['name'];          // Full name
 $userData['birthdate'];     // Date of birth
 $userData['phone_number'];  // Phone
 $userData['acr'];           // Level of Assurance (loa1, loa2, loa3)
-$userData['address'];       // Address (object)
+
+// Not part of the default scopes. Request the scope when building the URL:
+// $this->bankIdProvider->getAuthorizationUrl(['scope' => [...BankIdProvider::DEFAULT_SCOPES, 'profile.addresses']]);
+// BankID then returns the claim as `addresses` (a list), not `address`.
 
 // Access token info:
 $accessToken->getToken();         // Access token string
@@ -380,6 +384,8 @@ The extension generates the state token and nonce, but your application keeps th
 $result = $this->bankIdProvider->authenticate($code, $state, $expectedState, $expectedNonce);
 ```
 
+The nonce is read from the `id_token` in the token endpoint response. The signature of the ID token is not verified (the token arrives directly from the token endpoint over TLS); `jwks_uri` validation is not implemented.
+
 Passing `null` as the nonce skips the nonce check.
 
 ### 2. Encrypting access tokens in the database
@@ -480,6 +486,9 @@ if (!$verification->isTokenValid()) {
 ```bash
 # Install dependencies
 composer install
+
+# Run tests
+vendor/bin/tester tests
 
 # Run static analysis
 vendor/bin/phpstan analyse src
