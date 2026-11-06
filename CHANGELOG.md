@@ -5,6 +5,29 @@ Všechny významné změny v tomto projektu budou dokumentovány v tomto souboru
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 a tento projekt dodržuje [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-11-06
+
+### Fixed
+- Scope in the authorization URL is separated by a space, as OpenID Connect requires (it was joined with commas).
+- The PKCE `code_verifier` is stored in the session when the authorization URL is built and sent with the code exchange in the callback request (it was lost between the two requests).
+- The nonce is verified against the `nonce` claim of the ID token returned by the token endpoint, not against the userinfo response, which does not contain it.
+- `tracy/tracy` is no longer required at runtime: logging is skipped when Tracy is not installed. It is now listed in `suggest`.
+- README no longer lists `address` among the default user data; BankID returns `addresses` and only for the `profile.addresses` scope.
+
+### Added
+- Tests (Nette Tester) for the scope separator, PKCE verifier storage, nonce check and state check.
+- `BankIdProvider` accepts an optional `Nette\Http\Session` as the last constructor argument; the DI extension passes it automatically.
+
+### Known limitations
+- The signature of the ID token is not verified. The token is read directly from the token endpoint over TLS and only the `nonce` claim is checked.
+
+## [1.1.0] - 2026-03-22
+
+### Added
+- PKCE (S256) in the authorization request.
+- State validation in `authenticate()` using a constant-time comparison.
+- Nonce generation (`getNonce()`) and nonce verification in `authenticate()`.
+
 ## [1.0.0] - 2025-10-18
 
 ### Added
