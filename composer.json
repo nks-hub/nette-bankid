@@ -1,6 +1,6 @@
 {
   "name": "nks-hub/nette-bankid",
-  "description": "Nette extension for BankID OAuth2/OIDC authentication (Czech/Slovak)",
+  "description": "Nette extension for Czech BankID OAuth2/OIDC authentication",
   "type": "library",
   "license": "MIT",
   "keywords": [
@@ -10,7 +10,6 @@
     "oidc",
     "authentication",
     "czech",
-    "slovak",
     "verification"
   ],
   "authors": [
