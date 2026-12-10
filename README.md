@@ -510,6 +510,8 @@ Contributions are welcome! For major changes, please open an issue first.
 - 🐛 **Bug reports:** [GitHub Issues](https://github.com/nks-hub/nette-bankid/issues)
 - 📖 **BankID docs:** [developer.bankid.cz](https://developer.bankid.cz/docs)
 
+[![GitHub stars](https://img.shields.io/github/stars/nks-hub/nette-bankid?style=social)](https://github.com/nks-hub/nette-bankid/stargazers)
+
 ## License
 
 MIT License — see [LICENSE](LICENSE) for details.
